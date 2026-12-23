@@ -2,63 +2,80 @@ import SwiftUI
 
 struct ConnectionView: View {
     @ObservedObject var connection: Connection
-    @State private var editing = false
+    @State private var draft: StationProfile?
+    @State private var confirmingRemoval = false
 
     var body: some View {
         VStack(spacing: 16) {
-            if let profile = connection.profile, !editing {
-                Harbor(caption: profile.usesTailnet ? "Tailscale" : "Локальная сеть",
-                       title: profile.address, detail: connection.status, online: connection.services?.available)
-                HStack {
-                    Label(profile.user, systemImage: "person.crop.circle")
-                    Spacer()
-                    if connection.busy {
-                        ProgressView().controlSize(.small)
-                        Button("Отменить") { connection.cancel() }
-                    } else {
-                        Button { connection.check() } label: { Label("Проверить", systemImage: "arrow.clockwise") }
-                    }
-                    Button {
-                        connection.cancel()
-                        editing = true
-                    } label: {
-                        Label("Изменить", systemImage: "slider.horizontal.3")
-                    }
-                }
-                Panel {
-                    service(.screen, available: connection.services?.screen)
-                    Divider()
-                    service(.ssh, available: connection.services?.ssh)
-                    Divider()
-                    ControlRow(icon: "power", title: "Пробуждение", detail: wakeDetail(profile), tint: .orange) {
-                        if profile.wake == .none {
-                            Button("Настроить") {
-                                connection.cancel()
-                                editing = true
-                            }
-                        } else {
-                            Button("Разбудить") { connection.check(wake: true) }.disabled(connection.busy)
-                        }
-                    }
-                }
-                if let notice = connection.notice {
-                    Hint(text: notice, warning: true)
-                } else {
-                    Hint(text: profile.usesTailnet
-                         ? "Для входа используйте учётную запись домашнего Mac. Пароль запросит macOS."
-                         : "Подключайтесь только из доверенной домашней сети. Для доступа из поездки выберите «Подключиться».")
-                }
+            if let profile = connection.profile {
+                controls(profile)
             } else {
-                ProfileEditor(connection: connection, editing: $editing)
+                NearbyView { edit($0) }
             }
         }
-        .onAppear { if !editing { connection.check() } }
+        .onAppear { connection.check() }
         .onDisappear { connection.cancel() }
+        .sheet(item: $draft, onDismiss: {
+            if connection.services == nil && connection.notice == nil { connection.check() }
+        }) { profile in
+            ProfileEditor(connection: connection, draft: profile)
+        }
+        .alert("Забыть этот Mac?", isPresented: $confirmingRemoval) {
+            Button("Отмена", role: .cancel) {}
+            Button("Забыть", role: .destructive) { connection.forget() }
+        } message: {
+            Text("Homeport удалит сохранённый адрес с этого компьютера. Системные службы и открытые сеансы останутся активны.")
+        }
+    }
+
+    private func edit(_ profile: StationProfile) {
+        connection.cancel()
+        draft = profile
+    }
+
+    @ViewBuilder
+    private func controls(_ profile: StationProfile) -> some View {
+        Harbor(caption: "Локальная сеть", title: profile.address,
+               detail: connection.status, online: connection.busy ? nil : connection.services?.available)
+        HStack {
+            Label(profile.user, systemImage: "person.crop.circle").lineLimit(1).truncationMode(.middle)
+            Spacer()
+            if connection.busy {
+                ProgressView().controlSize(.small)
+                Button("Отменить") { connection.cancel() }
+            } else {
+                Button { connection.check() } label: { Label("Проверить", systemImage: "arrow.clockwise") }
+                    .keyboardShortcut("r", modifiers: .command)
+            }
+            Button("Изменить") { edit(profile) }
+            Button { confirmingRemoval = true } label: { Image(systemName: "trash") }
+                .help("Забыть этот Mac")
+                .accessibilityLabel("Забыть этот Mac")
+        }
+        Panel {
+            service(.screen, available: connection.services?.screen)
+            Divider()
+            service(.ssh, available: connection.services?.ssh)
+            Divider()
+            ControlRow(icon: "power", title: "Пробуждение",
+                       detail: profile.mac.isEmpty ? "Требуется MAC-адрес" : "Wake-on-LAN", tint: .orange) {
+                if profile.mac.isEmpty {
+                    Button("Настроить") { edit(profile) }
+                } else {
+                    Button("Разбудить") { connection.check(wake: true) }.disabled(connection.busy)
+                }
+            }
+        }
+        if let notice = connection.notice {
+            Hint(text: notice, warning: true)
+        } else {
+            Hint(text: "Для входа используйте учётную запись домашнего Mac.")
+        }
     }
 
     private func service(_ service: Service, available: Bool?) -> some View {
         ControlRow(icon: service.symbol, title: service.title,
-                   detail: available.map { $0 ? "Порт доступен" : "Нет ответа" } ?? "Ожидает проверки",
+                   detail: available.map { $0 ? "Доступен" : "Нет ответа" } ?? "Нет данных",
                    tint: service == .screen ? .blue : .teal) {
             if service == .screen {
                 Button("Открыть экран") { connection.open(service) }.buttonStyle(.borderedProminent).tint(.blue)
@@ -66,120 +83,131 @@ struct ConnectionView: View {
                 Button("Открыть SSH") { connection.open(service) }
             }
         }
+        .disabled(connection.busy || available != true)
     }
+}
 
-    private func wakeDetail(_ profile: StationProfile) -> String {
-        switch profile.wake {
-        case .none: return "Пакеты Wake-on-LAN отключены"
-        case .lan: return "Через текущую локальную сеть"
-        case .relay: return "Через \(profile.relay)"
+private struct NearbyView: View {
+    let select: (StationProfile) -> Void
+    @StateObject private var discovery = Discovery()
+    @State private var pasteFailed = false
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Harbor(caption: "Локальная сеть", title: "Выберите Mac",
+                   detail: "Подключите оба Mac к одной сети.")
+            HStack {
+                Text("Устройства рядом").font(.headline)
+                Spacer()
+                Button { discovery.start() } label: { Label("Обновить", systemImage: "arrow.clockwise") }
+                    .keyboardShortcut("r", modifiers: .command)
+            }
+            Panel {
+                if discovery.devices.isEmpty {
+                    ControlRow(icon: "wifi", title: discovery.message == nil ? "Поиск устройств…" : "Нет подключения",
+                               detail: discovery.message ?? "На другом Mac включите общий доступ к экрану или удалённый вход.") {
+                        EmptyView()
+                    }
+                    .frame(minHeight: 94)
+                } else {
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            ForEach(discovery.devices) { device in
+                                if device.id != discovery.devices.first?.id { Divider() }
+                                ControlRow(icon: "desktopcomputer", title: device.name, detail: device.address) {
+                                    Button("Выбрать") { select(StationProfile(address: device.address)) }
+                                }
+                            }
+                        }
+                    }
+                    .frame(height: min(204, CGFloat(discovery.devices.count) * 70))
+                }
+            }
+            HStack {
+                Text("Нет в списке?").foregroundStyle(.secondary)
+                Spacer()
+                Button("Ввести IP вручную") { select(StationProfile()) }
+                Button("Вставить данные") {
+                    if let profile = NSPasteboard.general.string(forType: .string).flatMap(StationProfile.parse) {
+                        pasteFailed = false
+                        select(profile)
+                    } else {
+                        pasteFailed = true
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            Hint(text: pasteFailed ? "В буфере нет адреса Mac. Скопируйте данные или введите IP вручную."
+                                   : "Скопируйте данные на домашнем Mac во вкладке «Этот Mac».", warning: pasteFailed)
         }
+        .onAppear { discovery.start() }
+        .onDisappear { discovery.stop() }
     }
 }
 
 private struct ProfileEditor: View {
+    @Environment(\.dismiss) private var dismiss
     @ObservedObject var connection: Connection
-    @Binding var editing: Bool
-    @State private var draft = StationProfile()
+    @State var draft: StationProfile
     @State private var error: String?
-    @State private var confirmingRemoval = false
+    @State private var checking = false
 
     var body: some View {
-        VStack(spacing: 16) {
-            Harbor(caption: "Удалённый доступ", title: "Домашний Mac",
-                   detail: "Подключение по адресу в локальной сети или VPN")
-            HStack(spacing: 16) {
-                Text("На станции выберите «Этот Mac» → «Дополнительно» → «Данные для IP» или заполните поля вручную.")
-                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                Button { paste() } label: { Label("Вставить данные", systemImage: "doc.on.clipboard") }
-            }
-            Panel {
-                Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 12) {
-                    GridRow {
-                        Text("Адрес станции")
-                        TextField("100.x.y.z или имя.сеть.ts.net", text: $draft.address)
-                    }
-                    GridRow {
-                        Text("Пользователь")
-                        TextField("Короткое имя на домашнем Mac", text: $draft.user)
-                    }
-                    Divider()
-                    GridRow {
-                        Text("Пробуждение")
-                        Picker("Пробуждение", selection: $draft.wake) {
-                            ForEach(WakeMethod.allCases, id: \.self) { Text($0.rawValue) }
-                        }.labelsHidden().pickerStyle(.segmented)
-                    }
-                    if draft.wake != .none {
-                        GridRow {
-                            Text("MAC-адрес")
-                            TextField("00:11:22:33:44:55", text: $draft.mac)
-                        }
-                    }
-                    if draft.wake == .relay {
-                        GridRow {
-                            Text("SSH-сервер")
-                            TextField("user@home-relay", text: $draft.relay)
-                        }
-                    }
-                }
-                .textFieldStyle(.roundedBorder)
-                .padding(16)
-            }
-            if let error {
-                Hint(text: error, warning: true)
-            } else {
-                Hint(text: guidance)
-            }
+        VStack(alignment: .leading, spacing: 18) {
             HStack {
-                if connection.profile != nil {
-                    Button("Удалить", role: .destructive) { confirmingRemoval = true }
-                        .confirmationDialog("Удалить данные домашнего Mac?", isPresented: $confirmingRemoval) {
-                            Button("Удалить", role: .destructive) {
-                                connection.forget()
-                                draft = StationProfile()
-                                editing = false
-                            }
-                        }
-                }
+                Text(connection.profile == nil ? "Добавить Mac" : "Настройки Mac").font(.title2.bold())
                 Spacer()
-                if editing {
-                    Button("Отмена") { editing = false }.keyboardShortcut(.cancelAction)
-                }
-                Button("Сохранить и проверить") {
-                    var profile = draft
-                    profile.normalize()
-                    if let problem = profile.problem {
-                        error = problem
+                Button("Вставить данные") {
+                    guard let text = NSPasteboard.general.string(forType: .string),
+                          let profile = StationProfile.parse(text) else {
+                        error = "Скопируйте данные с другого Mac или введите их вручную."
                         return
                     }
-                    connection.save(profile)
-                    editing = false
+                    draft = profile
+                    error = nil
                 }
-                .keyboardShortcut(.defaultAction)
-                .disabled(draft.address.trimmed.isEmpty || draft.user.trimmed.isEmpty)
+            }
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 12) {
+                GridRow {
+                    Text("IP-адрес")
+                    TextField("192.168.1.42", text: $draft.address)
+                }
+                GridRow {
+                    Text("Пользователь SSH")
+                    TextField("alex", text: $draft.user)
+                }
+                GridRow {
+                    Text("MAC-адрес")
+                    TextField("Для пробуждения, необязательно", text: $draft.mac)
+                }
+            }
+            .textFieldStyle(.roundedBorder)
+            Hint(text: error ?? "Сверьте IP во вкладке «Этот Mac» на домашнем компьютере. Пароль здесь не нужен.", warning: error != nil)
+            HStack {
+                Spacer()
+                Button("Отмена") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Сохранить") { save() }.keyboardShortcut(.defaultAction)
             }
         }
-        .onAppear { draft = connection.profile ?? StationProfile() }
-        .onChange(of: draft) { _ in error = nil }
+        .disabled(checking)
+        .padding(24)
+        .frame(width: 452)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
-    private var guidance: String {
-        switch draft.wake {
-        case .none: return "Для доступа через интернет без VPN откройте «Подключиться» и свяжите два Mac."
-        case .lan: return "Отправляйте пакет только дома, в одной локальной сети со станцией. Для пробуждения предпочтителен Ethernet."
-        case .relay: return "Нужен постоянно включённый узел дома с SSH по ключу и командой wakeonlan. Подробности в справке."
+    private func save() {
+        draft.normalize()
+        if let problem = draft.problem { error = problem; return }
+        checking = true
+        Task {
+            defer { checking = false }
+            do {
+                _ = try await LAN.directInterface(for: draft.address)
+                connection.save(draft)
+                dismiss()
+            } catch {
+                self.error = error.localizedDescription
+            }
         }
-    }
-
-    private func paste() {
-        guard let value = NSPasteboard.general.string(forType: .string),
-              let profile = StationProfile(invitation: value) else {
-            error = "Не удалось прочитать данные. Скопируйте их из раздела «Этот Mac» на станции."
-            return
-        }
-        draft = profile
-        error = nil
     }
 }

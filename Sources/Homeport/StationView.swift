@@ -4,60 +4,61 @@ struct StationView: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var station = Station()
     @ObservedObject var lid: LidSession
-    @ObservedObject var link: PeerLink
-    @State private var advanced = false
-    @State private var security = false
+    @State private var powerOptions = false
     @State private var confirmLid = false
     @State private var refreshID = UUID()
 
     var body: some View {
-        VStack(spacing: 14) {
-            Harbor(caption: "Этот Mac", title: "Домашняя станция",
-                   detail: "\(station.account)   ·   \(station.address ?? "Нет локального адреса")")
+        VStack(spacing: 16) {
+            Harbor(caption: "Адрес этого Mac", title: station.address ?? "Нет подключения",
+                   detail: station.address == nil ? "Проверьте Wi-Fi или Ethernet" : station.account,
+                   online: station.address != nil)
             HStack {
-                Button("Дополнительно") { advanced = true }
-                    .popover(isPresented: $advanced) { networkOptions }
-                Button("Защита") { security = true }
-                    .popover(isPresented: $security) { securityOptions }
-                Button("Запуск при входе") { Station.settings("LoginItems-Settings.extension?UserItems") }
+                if station.interfaces.count > 1 {
+                    Picker("Сеть", selection: $station.selectedLAN) {
+                        ForEach(station.interfaces) { adapter in
+                            Text("\(adapter.id) · \(adapter.address)").tag(adapter.id)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 176)
+                } else if let mac = station.lan?.mac, !mac.isEmpty {
+                    Text("MAC  \(mac)").font(.system(.callout, design: .monospaced))
+                        .foregroundStyle(.secondary).textSelection(.enabled)
+                }
                 Spacer()
-                Button { refreshID = UUID() } label: { Label("Обновить", systemImage: "arrow.clockwise") }
+                Button { refreshID = UUID() } label: { Image(systemName: "arrow.clockwise") }
                     .keyboardShortcut("r", modifiers: .command)
+                    .help("Обновить")
+                    .accessibilityLabel("Обновить")
+                Button { station.copy() } label: {
+                    Label(station.copied ? "Скопировано" : "Скопировать данные",
+                          systemImage: station.copied ? "checkmark" : "doc.on.doc")
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(station.address == nil)
+                .help("Скопировать пользователя, локальный IP и MAC-адрес для второго Mac")
             }
             Panel {
-                StationPairRow(link: link)
-                Divider()
                 ControlRow(icon: "macwindow", title: "Общий доступ к экрану",
-                           detail: serviceHint(station.services?.screen, port: 5900), tint: .indigo) {
+                           detail: serviceHint(port: 5900)) {
                     Button("Настроить") { Station.settings("Sharing-Settings.extension?Services_ScreenSharing") }
                 }
                 Divider()
                 ControlRow(icon: "terminal", title: "Удалённый вход по SSH",
-                           detail: serviceHint(station.services?.ssh, port: 22), tint: .teal) {
+                           detail: serviceHint(port: 22), tint: .teal) {
                     Button("Настроить") { Station.settings("Sharing-Settings.extension?Services_RemoteLogin") }
                 }
                 Divider()
                 ControlRow(icon: "bolt.fill", title: "Питание и сон", detail: powerHint, tint: .orange) {
-                    Button("Параметры") { Station.settings("Battery-Settings.extension?options") }
-                }
-                Divider()
-                ControlRow(icon: "laptopcomputer", title: "Закрытая крышка без монитора",
-                           detail: lidHint, tint: .purple) {
-                    switch lid.phase {
-                    case .idle:
-                        Button("Включить…") { confirmLid = true }
-                            .disabled(station.power?.pluggedIn != true || station.power?.sleepDisabled == true)
-                    case .running: Button("Остановить") { lid.stop() }
-                    case .authorizing, .stopping: ProgressView().controlSize(.small)
-                    }
+                    Button("Параметры") { powerOptions = true }
+                        .popover(isPresented: $powerOptions) { powerPanel }
                 }
             }
             if let message = lid.message {
                 Hint(text: message, warning: true)
-            } else if station.networkListeners?.isEmpty == false {
-                Hint(text: "Службы macOS слушают сетевые интерфейсы. Прямые подключения обходят привязку Homeport. Откройте «Защита».", warning: true)
             } else {
-                Hint(text: "Разрешите вход только своей учётной записи. Перед отъездом проверьте доступ с рабочего Mac через мобильную точку доступа.")
+                Hint(text: "Разрешите доступ только своей учётной записи в настройках macOS. Службы останутся включены после выхода из Homeport.")
             }
         }
         .task(id: refreshID) { await station.refresh() }
@@ -69,86 +70,53 @@ struct StationView: View {
         }
         .alert("Запретить системный сон?", isPresented: $confirmLid) {
             Button("Отмена", role: .cancel) {}
-            Button("Включить режим") { lid.start() }
+            Button("Включить") { lid.start() }
         } message: {
-            Text("Экспериментальный режим меняет системный параметр pmset disablesleep с правами администратора. Оставьте Mac на зарядке с открытыми вентиляционными отверстиями. Не убирайте его в сумку.\n\nПри отключении питания или выходе из Homeport приложение попытается вернуть сон. После сбоя проверьте pmset -g. Команда восстановления в Терминале — sudo pmset -a disablesleep 0.")
+            Text("Экспериментальный режим меняет pmset disablesleep с правами администратора. Оставьте Mac на зарядке с открытой вентиляцией. Не убирайте его в сумку.\n\nПри отключении питания или выходе из Homeport приложение попытается вернуть сон. После сбоя проверьте pmset -g. Команда восстановления — sudo pmset -a disablesleep 0.")
         }
     }
 
-    private func serviceHint(_ ready: Bool?, port: UInt16) -> String {
-        guard let ready else { return "Проверяем локальный порт…" }
-        if station.networkListeners?.contains(port) == true {
-            return "Порт \(port) слушает сеть. Проверьте правила доступа."
-        }
-        return ready ? "Локальный порт доступен" : "Нет ответа. Включайте только нужные службы."
-    }
-
-    private var securityOptions: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Доступ в обход Homeport").font(.headline)
-            if let ports = station.networkListeners {
-                Text(ports.isEmpty
-                     ? "Сетевые слушатели TCP 22 и 5900 не обнаружены."
-                     : "За пределами loopback обнаружены TCP-порты \(ports.sorted().map(String.init).joined(separator: ", ")).")
-            } else {
-                Text("Не удалось определить адреса системных служб.")
-            }
-            Text("Эта проверка не определяет доступность из интернета. Убедитесь, что на роутере нет проброса портов, а входящий доступ ограничен и для IPv6.")
-            Text("В «Общем доступе» выберите «Только этим пользователям» и свой аккаунт. Не включайте отдельный VNC-пароль. Выключите службы, которые не используете.")
-            Text("Остановка Homeport не отключает SSH и общий доступ к экрану в macOS. Брандмауэр может разрешать исключения для этих служб.")
-            Button("Открыть настройки сети") { Station.settings("Network-Settings.extension") }
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(18)
-        .frame(width: 440)
-    }
-
-    private var networkOptions: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Подключение по IP и Wake-on-LAN").font(.headline)
-            Text("Для привязки через интернет эти поля не нужны.").foregroundStyle(.secondary)
-            if station.tunnels.count > 1 {
-                Picker("Адрес VPN", selection: $station.selectedVPN) {
-                    ForEach(station.tunnels) { Text($0.address).tag($0.id) }
-                }
-            }
-            HStack {
-                Text("Адаптер WoL").foregroundStyle(.secondary)
-                if station.adapters.isEmpty {
-                    Text("Не найден")
-                } else {
-                    Picker("Сетевой адаптер", selection: $station.selectedLAN) {
-                        ForEach(station.adapters) { adapter in
-                            Text("\(adapter.id)   \(adapter.mac)").tag(adapter.id)
-                        }
-                    }.labelsHidden().frame(width: 212)
-                }
-                Spacer()
-                Button { station.copy() } label: {
-                    Label(station.copied ? "Скопировано" : "Данные для IP",
-                          systemImage: station.copied ? "checkmark" : "doc.on.doc")
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(.blue)
-                .disabled(station.address == nil)
-            }
-        }
-        .padding(18)
-        .frame(width: 520)
+    private func serviceHint(port: UInt16) -> String {
+        guard let ports = station.networkListeners else { return "Проверьте в настройках macOS" }
+        return ports.contains(port) ? "Принимает подключения" : "Служба не обнаружена"
     }
 
     private var powerHint: String {
+        if lid.phase != .idle { return lidHint }
         guard let power = station.power else { return "Проверяем настройки…" }
-        let source = power.pluggedIn ? "Сеть" : "Батарея"
-        let idle = power.idleSleepOff || power.sleepDisabled ? "автосон выкл." : "автосон вкл."
-        let wake = power.wakeOnNetwork ? "пробуждение вкл." : "пробуждение выкл."
-        return power.pluggedIn ? "\(source)  ·  \(idle)  ·  \(wake)" : "Батарея. Подключите зарядное устройство."
+        if !power.pluggedIn { return "Подключите зарядное устройство" }
+        let idle = power.idleSleepOff || power.sleepDisabled ? "Автосон выкл." : "Автосон вкл."
+        return idle + (power.wakeOnNetwork ? " · Пробуждение вкл." : " · Пробуждение выкл.")
+    }
+
+    private var powerPanel: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Выход из сна для доступа по сети").font(.headline)
+            Text("Включите эту опцию на домашнем Mac. Поддержка пробуждения зависит от адаптера и подключения к питанию.")
+            Button("Открыть настройки питания") { Station.settings("Battery-Settings.extension?options") }
+            Divider()
+            Text("Закрытая крышка без монитора").font(.headline)
+            Text(lidHint).foregroundStyle(.secondary)
+            switch lid.phase {
+            case .idle:
+                Button("Включить…") {
+                    powerOptions = false
+                    confirmLid = true
+                }
+                .disabled(station.power?.pluggedIn != true || station.power?.sleepDisabled == true)
+            case .running: Button("Вернуть системный сон") { lid.stop() }
+            case .authorizing, .stopping: ProgressView().controlSize(.small)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(18)
+        .frame(width: 360)
     }
 
     private var lidHint: String {
         switch lid.phase {
         case .idle:
-            if station.power?.sleepDisabled == true { return "Системный сон уже отключён. См. справку." }
+            if station.power?.sleepDisabled == true { return "Системный сон уже отключён. Проверьте pmset -g." }
             return station.power?.pluggedIn == true ? "Экспериментальный режим. Потребуются права администратора." : "Подключите адаптер питания."
         case .authorizing: return "Ожидаем разрешения администратора…"
         case .running: return "Сон отключён. Оставьте Homeport запущенным."

@@ -101,7 +101,7 @@ struct ControlRow<Trailing: View>: View {
                 .frame(width: 34, height: 34)
                 .background(tint.opacity(0.11), in: RoundedRectangle(cornerRadius: 9))
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).fontWeight(.semibold)
+                Text(title).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
                 Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 4)
