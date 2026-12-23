@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="292" viewBox="0 0 1200 292" role="img" aria-labelledby="name description">
+  <title id="name">Homeport</title>
+  <desc id="description">Рабочий стол и SSH между двумя Mac. Маяк освещает ночную бухту.</desc>
+  <defs>
+    <linearGradient id="sky" x2="1" y2=".43">
+      <stop stop-color="#0b1936"/><stop offset=".54" stop-color="#163561"/><stop offset="1" stop-color="#3c74a3"/>
+    </linearGradient>
+    <linearGradient id="water" x2="0" y2="1">
+      <stop stop-color="#356b94"/><stop offset="1" stop-color="#0e254a"/>
+    </linearGradient>
+    <linearGradient id="beam">
+      <stop stop-color="#ffebae" stop-opacity="0"/><stop offset="1" stop-color="#ffebae" stop-opacity=".48"/>
+    </linearGradient>
+    <linearGradient id="shade">
+      <stop stop-color="#0b1936"/><stop offset=".39" stop-color="#0b1936" stop-opacity=".92"/>
+      <stop offset=".7" stop-color="#0b1936" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="light">
+      <stop stop-color="#fffad5" stop-opacity=".85"/><stop offset=".35" stop-color="#ffe89a" stop-opacity=".26"/>
+      <stop offset="1" stop-color="#ffd38d" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="frame"><rect width="1200" height="292" rx="26"/></clipPath>
+    <path id="pine" d="M0-38 -8-19 -5-20 -12-6 -7-8 -14 2 14 2 7-8 12-6 5-20 8-19Z"/>
+    <path id="star" d="M0-5 1-1 5 0 1 1 0 5-1 1-5 0-1-1Z"/>
+  </defs>
+  <g clip-path="url(#frame)">
+    <path fill="url(#sky)" d="M0 0h1200v292H0z"/>
+    <g fill="#e2f5ff">
+      <circle cx="573" cy="93" r="1.8"/><circle cx="668" cy="58" r="1.2"/><circle cx="864" cy="23" r="1.3"/>
+      <circle cx="926" cy="76" r="1.6"/><circle cx="1135" cy="32" r="1.4"/><circle cx="1176" cy="57" r="1.1"/>
+      <circle cx="632" cy="27" r="1.1"/><circle cx="735" cy="100" r="1.2"/><circle cx="809" cy="116" r="1.3"/>
+      <use href="#star" x="712" y="46"/><use href="#star" x="883" y="67"/><use href="#star" x="1092" y="50"/>
+      <path d="M810 34a30 30 0 1 0 30 44A32 32 0 0 1 810 34Z" fill="#fff5d5"/>
+    </g>
+    <path fill="#28527d" d="M355 186 555 125 637 151 727 128 808 163 891 139 962 164 1126 122 1200 145V227H355Z"/>
+    <path fill="#1e4169" d="M315 143 488 128 572 159 620 156 721 182 775 175 864 191 942 162 986 183 1144 147 1200 158V215H315Z"/>
+    <path fill="url(#water)" d="M308 203H1200V292H308Z"/>
+    <path fill="#132f54" d="m249 191 225-27 79 16 31-4 68 19 70 11 67 5v4H249Z"/>
+    <g fill="#ffe5ab">
+      <path d="M647 192h4v3h-4zM658 192h4v3h-4zM674 197h3v2h-3zM696 198h3v3h-3z"/>
+    </g>
+    <path fill="url(#beam)" d="M510 108 976 83v10L510 192Z"/>
+    <path fill="#ffefbc" opacity=".22" d="m1006 83 194-38v59l-194-11Z"/>
+    <g fill="none" stroke="#88b9d1" stroke-width="2.4" stroke-linecap="round" opacity=".5">
+      <path d="M540 233h102m61-9h40m33 6h64m22-13h45m-208 47h70m46-11h48m-310 2h102m3-12h43m175 30h43m-199 3h12"/>
+      <path d="M798 209h29m-36 7h48m-24 6h8m-19 17h42m-55 5h20m-17 16h31m-17 8h42m-76 9h45" stroke="#ffe5bd"/>
+    </g>
+    <g fill="#10284a">
+      <use href="#pine" x="1112" y="205"/><use href="#pine" x="1136" y="194"/>
+      <use href="#pine" x="1151" y="200"/><use href="#pine" x="1173" y="178"/><use href="#pine" x="1192" y="190"/>
+      <path d="M954 203h124l122-36v125H932Z"/>
+    </g>
+    <g>
+      <path d="m972 106-12 91h62l-12-91Z" fill="#fff6e3"/>
+      <path d="M969 128h44l3 23h-50Z" fill="#ff8057"/>
+      <path d="M999 106h11l12 91h-18Z" fill="#172f52" opacity=".26"/>
+      <path d="M983 196v-18a8 8 0 0 1 16 0v18ZM987 115h8v9h-8Z" fill="#172f52"/>
+      <path d="M974 74h34v26h-34Z" fill="#ffcf72"/>
+      <circle cx="991" cy="87" r="42" fill="url(#light)"/>
+      <path d="M961 76 991 56l30 20Zm2 22h56v8h-56Zm26-51h4v14h-4Zm-17 29h4v23h-4Zm34 0h4v23h-4Z" fill="#0b2344"/>
+      <path d="M1034 183v-18h46v25Z" fill="#e2e8e1"/>
+      <path d="M1026 166l14-17h39l13 17Z" fill="#de6950"/>
+      <path d="M1041 171h8v9h-8Zm22 0h8v9h-8Z" fill="#ffcd84"/>
+    </g>
+    <path fill="#0d203c" d="m795 292 69-28 37-6 21-37 33-15 17-17 41 2 32-9 37 6 33 32 85-15v87Z"/>
+    <path fill="#193659" d="m874 264 51-39 49-18 25-8-44 35-6 14Zm177-61 27-9 36 32-32-3Z"/>
+    <path fill="url(#shade)" d="M0 0h1200v292H0Z"/>
+    <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">
+      <text x="66" y="129" font-weight="700" font-size="80" letter-spacing="-3" fill="#fbfcff">Homeport</text>
+      <text x="70" y="181" font-weight="500" font-size="31" fill="#dfecff">Рабочий стол и SSH между двумя Mac</text>
+      <text x="71" y="229" font-weight="600" font-size="19" letter-spacing="1.2" fill="#91dcd9">macOS 13+  ·  Apple Silicon  /  Intel</text>
+    </g>
+  </g>
+</svg>
